@@ -124,3 +124,7 @@ select.sm { width: auto; padding: 5px 8px; font-size: .85rem; }
 /* Platform editor on the staff train list */
 .pf-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: .85rem; }
 .pf-form { display: flex; gap: 6px; align-items: center; }
+
+/* Station tabs on the Trains page (links that look like the filter tabs) */
+.tabs a.tab { font: 600 .88rem var(--f-body); border: 1px solid var(--rule); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 6px 14px; text-decoration: none; }
+.tabs a.tab.on { background: var(--maroon); border-color: var(--maroon); color: #fff; }

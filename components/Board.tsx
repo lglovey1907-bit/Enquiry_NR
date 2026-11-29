@@ -4,6 +4,7 @@ import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { availableOnly, type Stop } from "@/lib/seats";
+import type { BoardStation } from "@/lib/stations";
 
 type Train = {
   train_no: string; journey_date: string; train_name: string | null; dep_at: string;
@@ -169,10 +170,11 @@ function Meta({ t, now }: { t: Train; now: Date }) {
   );
 }
 
-/** A station other than NDLS. Without it the board is the original New Delhi board, unchanged. */
-export type BoardStation = { code: string; name_en: string; name_hi: string | null; zone_division: string; local_codes: string[] };
+export type { BoardStation };
 
-export default function Board({ station }: { station?: BoardStation } = {}) {
+/** `station`: a station other than NDLS; without it the board is the original New Delhi board, unchanged.
+ *  `onChangeStation`: shows a "Change station" button (the live board's station picker). */
+export default function Board({ station, onChangeStation }: { station?: BoardStation; onChangeStation?: () => void } = {}) {
   const st = station?.code ?? null;
   const localSet = useMemo(() => (station ? new Set([...station.local_codes, station.code]) : undefined), [station]);
   const placeEn = station?.name_en ?? "New Delhi";
@@ -339,7 +341,10 @@ export default function Board({ station }: { station?: BoardStation } = {}) {
                 {theme === "dark" ? "☀ White board" : "☾ Dark board"}
               </button>
               {!isFull && <button type="button" className="b-fs" onClick={toggleFull}>⛶ Full screen</button>}
-              <Link href="/login" className="b-staff">Staff login</Link>
+              {onChangeStation && (
+                <button type="button" className="b-fs" onClick={onChangeStation} onDoubleClick={e => e.stopPropagation()}>⇄ Change station</button>
+              )}
+              <Link href="/staff" className="b-staff">Staff desk</Link>
             </span>
             <span className="b-live"><i className="b-lamp" /><span lang="hi">लाइव बोर्ड</span> · LIVE BOARD</span>
             <div className="b-clock" aria-label="Time now">{clock[0]}<span className="colon">:</span>{clock[1]}</div>

@@ -25,7 +25,9 @@ export default function LoginPage() {
       setBusy(false);
       return;
     }
-    router.replace("/staff");
+    // Back to the page that asked for sign-in (same site only), else the staff home.
+    const next = new URLSearchParams(window.location.search).get("next");
+    router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/staff");
     router.refresh();
   }
 

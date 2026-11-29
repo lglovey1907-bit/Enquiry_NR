@@ -1,12 +1,13 @@
 import Link from "next/link";
 import type { Profile } from "@/lib/auth";
 
-/** `board`: the station whose public board "Live board" opens (default New Delhi at /).
- *  `stationsNav`: show the Stations link to a station admin who isn't the overall admin. */
-export default function Header({ profile, active, board, stationsNav }: {
-  profile: Profile | null; active?: "dashboard" | "admin" | "stations"; board?: string; stationsNav?: boolean;
+/** `station`: the station whose pages are open (Live board and Trains follow it). */
+export default function Header({ profile, active, station }: {
+  profile: Profile | null; active?: "dashboard" | "admin" | "stations"; station?: string;
 }) {
-  const isAdmin = profile?.status === "approved" && profile.role === "admin";
+  const approved = profile?.status === "approved";
+  const isAdmin = approved && profile.role === "admin";
+  const st = station ?? (approved && !isAdmin ? profile.station : undefined);
   return (
     <header className="band">
       <div className="band-in">
@@ -15,17 +16,15 @@ export default function Header({ profile, active, board, stationsNav }: {
           <b>NR Enquiry Desk</b>
         </div>
         <nav className="nav" aria-label="Main">
-          {profile && <span className="who">{profile.full_name} · {profile.hrms_id}</span>}
-          <Link href={board ? `/${board}` : "/"} target="_blank" rel="noopener">{board ? `Live board · ${board}` : "Live board · NDLS"}</Link>
-          {profile?.status === "approved" && (
-            <Link href="/dashboard" className={active === "dashboard" ? "active" : ""}>NDLS trains</Link>
+          {profile && <span className="who">{profile.full_name} · {profile.hrms_id}{approved && !isAdmin ? ` · ${profile.station}` : ""}</span>}
+          {approved && (
+            <Link href={st ? `/?st=${st}` : "/"} target="_blank" rel="noopener">{st ? `Live board · ${st}` : "Live board"}</Link>
           )}
-          {profile?.status === "approved" && profile.role === "admin" && (
-            <Link href="/admin" className={active === "admin" ? "active" : ""}>Staff approvals</Link>
+          {approved && (
+            <Link href={st ? `/dashboard?st=${st}` : "/dashboard"} className={active === "dashboard" ? "active" : ""}>{st ? `${st} trains` : "Trains"}</Link>
           )}
-          {(isAdmin || (profile?.status === "approved" && stationsNav)) && (
-            <Link href="/stations" className={active === "stations" ? "active" : ""}>Stations</Link>
-          )}
+          {isAdmin && <Link href="/admin" className={active === "admin" ? "active" : ""}>Staff approvals</Link>}
+          {isAdmin && <Link href="/stations" className={active === "stations" ? "active" : ""}>Stations &amp; API keys</Link>}
           <form action="/auth/signout" method="post" style={{ display: "contents" }}>
             <button type="submit">Sign out</button>
           </form>

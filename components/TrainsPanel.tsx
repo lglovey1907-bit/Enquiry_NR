@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { printableTrains, type PdfLayout } from "@/lib/seatPdf";
+import { isNdls, type BoardStation } from "@/lib/stations";
 
 type Stop = { code: string; name: string; seats: Record<string, number> | null };
 type Train = {
@@ -27,7 +28,10 @@ const STATUS_LABEL: Record<Train["status"], string> = {
   queued: "Waiting for check", active: "Checked", departed: "Departed", removed: "Hidden", error: "Check failed",
 };
 
-export default function TrainsPanel() {
+/** NDLS reads public.trains; other stations read public.st_trains filtered by station (the database limits both to the user's station). */
+export default function TrainsPanel({ station }: { station: BoardStation }) {
+  const code = station.code;
+  const table = isNdls(code) ? "trains" : "st_trains";
   const [trains, setTrains] = useState<Train[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -40,12 +44,13 @@ export default function TrainsPanel() {
 
   const load = useCallback(async () => {
     const since = new Date(Date.now() - 12 * 3600e3).toISOString();
-    const { data, error } = await createClient().from("trains").select("*")
-      .or(`status.in.(queued,active,error),dep_at.gte.${since}`)
-      .order("dep_at", { nullsFirst: false }).order("train_no");
+    let q = createClient().from(table).select("*")
+      .or(`status.in.(queued,active,error),dep_at.gte.${since}`);
+    if (table === "st_trains") q = q.eq("station", code);
+    const { data, error } = await q.order("dep_at", { nullsFirst: false }).order("train_no");
     if (!error && data) setTrains(data as Train[]);
     setLoaded(true);
-  }, []);
+  }, [table, code]);
 
   useEffect(() => {
     load();
@@ -55,7 +60,7 @@ export default function TrainsPanel() {
 
   async function update(t: Train, patch: Partial<Train>, done: string) {
     setError(""); setOk(""); setRowBusy(t.id);
-    const { error } = await createClient().from("trains").update(patch).eq("id", t.id);
+    const { error } = await createClient().from(table).update(patch).eq("id", t.id);
     setRowBusy(null);
     if (error) { setError(error.message); return; }
     setOk(done);
@@ -80,7 +85,7 @@ export default function TrainsPanel() {
     setPdfBusy(action);
     try {
       const { makeSeatPdf } = await import("@/lib/seatPdf");
-      const n = await makeSeatPdf(trains, layout, action, win);
+      const n = await makeSeatPdf(trains, layout, action, win, station);
       setOk(n ? `Seat list with ${n} train${n === 1 ? "" : "s"} ${action === "print" ? "opened for printing" : "downloaded"}.`
               : "No train has current-booking seats right now; the PDF says so.");
     } catch (e) {
@@ -101,7 +106,7 @@ export default function TrainsPanel() {
         <div>
           <h2 id="auto-h">Trains are added automatically</h2>
           <p className="lede">
-            Every reserved train departing New Delhi in the next 4 hours is added on its own from the NDLS live board.
+            Every reserved train departing {station.name_en} in the next 4 hours is added on its own from the {code} live board.
             Seats are fetched once its chart is prepared, soonest departure first, and rechecked when the request budget allows.
             It appears on the public board once current-booking seats are found, and leaves at departure.
           </p>
@@ -122,7 +127,7 @@ export default function TrainsPanel() {
           <button className="btn ghost sm" type="button" disabled={!loaded || pdfBusy !== null} onClick={() => makePdf("print")}>
             {pdfBusy === "print" ? "Preparing…" : "Print"}</button>
           <span className="lede" style={{ fontSize: ".82rem" }}>
-            {loaded ? `${printableTrains(trains).length} train(s) with seats, same as the public board` : ""}</span>
+            {loaded ? `${printableTrains(trains, Date.now(), station).length} train(s) with seats, same as the live board` : ""}</span>
         </div>
         {error && <div className="msg err" role="alert">{error}</div>}
         {ok && <div className="msg ok" role="status">{ok}</div>}
@@ -144,7 +149,7 @@ export default function TrainsPanel() {
           <div className="tablewrap">
             <table>
               <thead>
-                <tr><th>Train</th><th>Dep NDLS</th><th>Status</th><th>Seats available to</th><th>Last check</th><th><span className="sr">Actions</span></th></tr>
+                <tr><th>Train</th><th>Dep {code}</th><th>Status</th><th>Seats available to</th><th>Last check</th><th><span className="sr">Actions</span></th></tr>
               </thead>
               <tbody>
                 {shown.map(t => {

@@ -1,4 +1,5 @@
 import { availableOnly, sortClasses, type Stop } from "@/lib/seats";
+import { isNdls, type BoardStation } from "@/lib/stations";
 
 export type PdfTrain = {
   train_no: string; train_name: string | null; dep_at: string | null; expected_dep_at: string | null;
@@ -22,10 +23,11 @@ const depText = (t: PdfTrain) =>
   (t.delay_min ?? 0) >= 5 ? `${hhmm(t.dep_at)} (exp ${hhmm(t.expected_dep_at)}, late ${t.delay_min} min)` : hhmm(t.dep_at);
 
 /** The same trains the public board shows: checked, chart prepared, not yet departed, with seats outside Delhi. */
-export function printableTrains(trains: PdfTrain[], now = Date.now()) {
+export function printableTrains(trains: PdfTrain[], now = Date.now(), station?: BoardStation) {
+  const local = station && !isNdls(station.code) ? new Set([...station.local_codes, station.code]) : undefined;
   return trains
     .filter(t => ["active", "error"].includes(t.status) && t.checked_at && t.chart_ready !== false && depOf(t) > now)
-    .map(t => ({ ...t, stops: availableOnly(t.stops ?? []) }))
+    .map(t => ({ ...t, stops: availableOnly(t.stops ?? [], local) }))
     .filter(t => t.stops.length > 0)
     .sort((a, b) => depOf(a) - depOf(b));
 }
@@ -35,9 +37,12 @@ const TINT: [number, number, number] = [244, 230, 232];
 const CAUTION: [number, number, number] = [178, 106, 0];
 
 /** Builds the seat list PDF. `action` downloads it or opens it ready to print in `printWin`. */
-export async function makeSeatPdf(trains: PdfTrain[], layout: PdfLayout, action: "download" | "print", printWin?: Window | null) {
+export async function makeSeatPdf(trains: PdfTrain[], layout: PdfLayout, action: "download" | "print", printWin?: Window | null,
+                                  station?: BoardStation) {
   const [{ jsPDF }, { autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-  const list = printableTrains(trains);
+  const list = printableTrains(trains, Date.now(), station);
+  const code = station?.code ?? "NDLS";
+  const place = (station?.name_en ?? "New Delhi").toUpperCase();
   const when = stamp(new Date());
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
@@ -47,12 +52,12 @@ export async function makeSeatPdf(trains: PdfTrain[], layout: PdfLayout, action:
   const pageHead = () => {
     doc.setFillColor(...MAROON); doc.rect(0, 0, W, 18, "F");
     doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(13);
-    doc.text("NORTHERN RAILWAY  |  NEW DELHI (NDLS)", M, 8);
+    doc.text(`NORTHERN RAILWAY  |  ${place} (${code})`, M, 8);
     doc.setFont("helvetica", "normal"); doc.setFontSize(10);
     doc.text(title, M, 14);
     doc.setFontSize(8.5); doc.text(`Printed ${when.text}`, W - M, 14, { align: "right" });
     doc.setTextColor(90); doc.setFontSize(8.5);
-    doc.text("From NDLS. Trains departing in the next 4 hours with chart prepared. Only destinations and classes with seats are listed; Delhi-area stations are left out.", M, 24, { maxWidth: W - 2 * M });
+    doc.text(`From ${code}. Trains departing in the next 4 hours with chart prepared. Only destinations and classes with seats are listed; Delhi-area stations are left out.`, M, 24, { maxWidth: W - 2 * M });
   };
 
   const cell = (n: number | undefined) =>
@@ -120,7 +125,7 @@ export async function makeSeatPdf(trains: PdfTrain[], layout: PdfLayout, action:
     doc.text(`Page ${i} of ${pages}`, W - M, H - 6.5, { align: "right" });
   }
 
-  const name = `NDLS-seats-${layout === "train" ? "trainwise" : "destinationwise"}-${when.file}.pdf`;
+  const name = `${code}-seats-${layout === "train" ? "trainwise" : "destinationwise"}-${when.file}.pdf`;
   if (action === "download") { doc.save(name); return list.length; }
   doc.setProperties({ title: name });
   doc.autoPrint();

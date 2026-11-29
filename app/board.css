@@ -206,3 +206,14 @@ html:has(.b-root) { font-size: clamp(16px, calc(0.62vw + 0.95vh), 46px); }
 .b-root.light .b-pf b { background: var(--maroon); color: #fff; }
 .b-root.light .b-run small b { color: var(--enamel); }
 .b-root.light .b-pbar i { background: var(--maroon); }
+
+/* Station picker (live board at one address) */
+.b-pick { display: grid; place-items: center; min-height: 50vh; }
+.b-pickform { display: grid; gap: 12px; width: min(460px, 100%); background: var(--slate); border: 1px solid var(--rule); border-radius: 8px; padding: 24px; }
+.b-pickform label { font-family: var(--f-head); font-weight: 700; font-size: 1.4rem; letter-spacing: .04em; }
+.b-pickform select { font: inherit; font-size: 1.05rem; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--rule); background: var(--flap); color: var(--enamel); }
+.b-pickform select:focus-visible { outline: 2px solid var(--sig-caution); outline-offset: 2px; }
+.b-pickgo { font: inherit; font-family: var(--f-head); font-weight: 700; font-size: 1.1rem; letter-spacing: .06em; padding: 10px 14px; border-radius: 6px; border: 0;
+  background: var(--maroon); color: var(--enamel); cursor: pointer; }
+.b-pickgo:hover, .b-pickgo:focus-visible { background: var(--maroon-deep); outline: 2px solid var(--enamel); outline-offset: 2px; }
+.b-pickhint { margin: 0; color: var(--dim); font-size: .85rem; line-height: 1.5; }

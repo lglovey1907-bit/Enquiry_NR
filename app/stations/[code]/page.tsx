@@ -5,26 +5,22 @@ import { requireApproved } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
+/** Board settings for a station other than NDLS (NDLS's are on its Trains page). Admin only. */
 export default async function StationPage({ params }: { params: { code: string } }) {
   const code = params.code.toUpperCase();
-  if (code === "NDLS") redirect("/dashboard");
-  const { supabase, profile } = await requireApproved();
+  if (code === "NDLS") redirect("/stations#NDLS");
+  const { supabase, profile } = await requireApproved({ admin: true });
   const { data: st } = await supabase.from("stations").select("code,name_en").eq("code", code).maybeSingle();
   if (!st) notFound();
-  const isAdmin = profile.role === "admin";
-  if (!isAdmin) {
-    const { data } = await supabase.from("station_admins").select("station").eq("station", code).eq("user_id", profile.id).maybeSingle();
-    if (!data) redirect("/dashboard");
-  }
   return (
     <>
-      <Header profile={profile} active="stations" board={code} stationsNav />
+      <Header profile={profile} active="stations" station={code} />
       <main className="wrap">
         <div>
           <h1>{st.code} · {st.name_en}</h1>
-          <p className="lede">Keys, settings and live status for the {st.code} current-booking board.</p>
+          <p className="lede">Board settings and live status for {st.code}. API keys and quota are on <a href={`/stations#${code}`}>Stations &amp; API keys</a>.</p>
         </div>
-        <StationSettings code={code} isAdmin={isAdmin} />
+        <StationSettings code={code} />
       </main>
     </>
   );

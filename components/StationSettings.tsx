@@ -14,48 +14,36 @@ type Keys = { railradar: string | null; irctcdev: string | null; railkit: string
 type Usage = { provider: string; calls: number; month_remaining: number | null };
 type TrainRow = { train_no: string; train_name: string | null; dep_at: string; expected_dep_at: string | null; status: string;
                   chart_ready: boolean | null; checked_at: string | null; stops: { code: string; seats: Record<string, number> | null }[]; last_error: string | null };
-type Admin = { user_id: string; profiles: { full_name: string; email: string } | null };
 type Msg = { kind: "ok" | "err"; text: string } | null;
 
 const IST = "Asia/Kolkata";
 const SYNC_OPTIONS = [5, 10, 15, 20, 30, 60];
 const hhmm = (s: string | null) => s ? new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: IST }).format(new Date(s)) : "–";
 const label = (m: number) => (m < 60 ? `${m} min` : "1 hr");
-const KEY_INFO: { id: keyof Omit<Keys, "updated_at">; name: string; use: string }[] = [
-  { id: "railradar", name: "RailRadar", use: "Required. Each new train's halts, and backup for the board and seats." },
-  { id: "railkit", name: "RailKit", use: "Recommended. NTES live board: train list, delays, platforms." },
-  { id: "irctcdev", name: "irctc.dev", use: "Recommended. PRS seat availability. Without it, RailRadar is used for seats." },
-];
 
 function Note({ m }: { m: Msg }) {
   return m ? <div className={`msg ${m.kind}`} role={m.kind === "err" ? "alert" : "status"}>{m.text}</div> : null;
 }
 
-export default function StationSettings({ code, isAdmin }: { code: string; isAdmin: boolean }) {
+export default function StationSettings({ code }: { code: string }) {
   const [s, setS] = useState<Station | null>(null);
   const [form, setForm] = useState<Station | null>(null);
   const [localText, setLocalText] = useState("");
   const [keys, setKeys] = useState<Keys | null>(null);
-  const [newKeys, setNewKeys] = useState({ railradar: "", railkit: "", irctcdev: "" });
   const [usage, setUsage] = useState<Usage[]>([]);
   const [trains, setTrains] = useState<TrainRow[]>([]);
-  const [admins, setAdmins] = useState<Admin[]>([]);
-  const [adminEmail, setAdminEmail] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [msgKeys, setMsgKeys] = useState<Msg>(null);
   const [msgSet, setMsgSet] = useState<Msg>(null);
-  const [msgAdm, setMsgAdm] = useState<Msg>(null);
 
   const load = useCallback(async (resetForm = false) => {
     const sb = createClient();
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: IST }).format(new Date());
-    const [{ data: st }, { data: k }, { data: u }, { data: tr }, { data: ad }] = await Promise.all([
+    const [{ data: st }, { data: k }, { data: u }, { data: tr }] = await Promise.all([
       sb.from("stations").select("*").eq("code", code).maybeSingle(),
       sb.rpc("station_key_status", { p_station: code }),
       sb.from("st_api_usage").select("provider,calls,month_remaining").eq("station", code).eq("day", today),
       sb.from("st_trains").select("train_no,train_name,dep_at,expected_dep_at,status,chart_ready,checked_at,stops,last_error")
         .eq("station", code).gt("dep_at", new Date(Date.now() - 3600e3).toISOString()).order("dep_at").limit(40),
-      sb.from("station_admins").select("user_id, profiles(full_name,email)").eq("station", code),
     ]);
     const station = st as Station | null;
     setS(station);
@@ -63,23 +51,9 @@ export default function StationSettings({ code, isAdmin }: { code: string; isAdm
     setKeys(((k as Keys[] | null) ?? [])[0] ?? { railradar: null, irctcdev: null, railkit: null, updated_at: null });
     setUsage((u ?? []) as Usage[]);
     setTrains((tr ?? []) as unknown as TrainRow[]);
-    setAdmins((ad ?? []) as unknown as Admin[]);
   }, [code]);
 
   useEffect(() => { load(true); const t = setInterval(() => load(false), 60000); return () => clearInterval(t); }, [load]);
-
-  async function saveKeys(e: React.FormEvent, clear?: keyof typeof newKeys) {
-    e.preventDefault();
-    const v = clear ? { railradar: "", railkit: "", irctcdev: "", [clear]: "-" } : newKeys;
-    if (!clear && !v.railradar.trim() && !v.railkit.trim() && !v.irctcdev.trim()) { setMsgKeys({ kind: "err", text: "Paste at least one key to save." }); return; }
-    setBusy("keys"); setMsgKeys(null);
-    const { error } = await createClient().rpc("set_station_keys", { p_station: code, p_railradar: v.railradar, p_irctcdev: v.irctcdev, p_railkit: v.railkit });
-    setBusy(null);
-    if (error) { setMsgKeys({ kind: "err", text: error.message }); return; }
-    setNewKeys({ railradar: "", railkit: "", irctcdev: "" });
-    setMsgKeys({ kind: "ok", text: clear ? "Key removed." : "Keys saved. The board starts updating within a few minutes." });
-    load(false);
-  }
 
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault();
@@ -90,29 +64,11 @@ export default function StationSettings({ code, isAdmin }: { code: string; isAdm
     const { error } = await createClient().from("stations").update({
       name_en: form.name_en.trim(), name_hi: form.name_hi?.trim() || null, zone_division: form.zone_division.trim() || "Northern Railway",
       local_codes: local, active: form.active, sync_minutes: form.sync_minutes, default_refresh_minutes: form.default_refresh_minutes,
-      seat_daily_budget: Math.max(0, Math.round(form.seat_daily_budget)), irctc_credits_left: Math.max(0, Math.round(form.irctc_credits_left)),
     }).eq("code", code);
     setBusy(null);
     if (error) { setMsgSet({ kind: "err", text: error.message }); return; }
     setMsgSet({ kind: "ok", text: "Settings saved." });
     load(true);
-  }
-
-  async function addAdmin(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy("adm"); setMsgAdm(null);
-    const { error } = await createClient().rpc("add_station_admin", { p_station: code, p_email: adminEmail });
-    setBusy(null);
-    if (error) { setMsgAdm({ kind: "err", text: error.message }); return; }
-    setAdminEmail(""); setMsgAdm({ kind: "ok", text: "Added. They can now open this page and manage the station." });
-    load(false);
-  }
-  async function removeAdmin(id: string) {
-    setBusy("adm"); setMsgAdm(null);
-    const { error } = await createClient().from("station_admins").delete().eq("station", code).eq("user_id", id);
-    setBusy(null);
-    if (error) { setMsgAdm({ kind: "err", text: error.message }); return; }
-    load(false);
   }
 
   if (!s || !form || !keys) return <section className="panel"><div className="empty">Loading {code}…</div></section>;
@@ -133,12 +89,12 @@ export default function StationSettings({ code, isAdmin }: { code: string; isAdm
         <div>
           <h2 id="st-h">Board status</h2>
           <p className="lede">
-            Public board: <Link href={`/${code}`} target="_blank" rel="noopener"><b>/{code}</b></Link>. Trains departing in the next 4 hours
+            Live board: <Link href={`/?st=${code}`} target="_blank" rel="noopener"><b>{code}</b></Link> (sign-in required). Trains departing in the next 4 hours
             are added automatically from the {code} live board, and seats are checked from {code} once each train&apos;s chart is prepared.
           </p>
         </div>
         {!anyKey ? (
-          <div className="msg err" role="status">No API keys yet. Enter this station&apos;s keys below to start the board.</div>
+          <div className="msg err" role="status">No API keys yet. Enter {code}&apos;s keys on <Link href={`/stations#${code}`}>Stations &amp; API keys</Link> to start the board.</div>
         ) : !s.active ? (
           <div className="msg err" role="status">Paused. Turn on &ldquo;Board running&rdquo; below to resume updates.</div>
         ) : null}
@@ -151,28 +107,6 @@ export default function StationSettings({ code, isAdmin }: { code: string; isAdm
           <span>RailRadar today <b className="num">{useOf("railradar")?.calls ?? 0}</b>{useOf("railradar")?.month_remaining != null ? ` · ${useOf("railradar")!.month_remaining!.toLocaleString("en-IN")} left this month` : ""}</span>
         </div>
         {s.last_sync_note && <p className="lede" style={{ fontSize: ".8rem", wordBreak: "break-word" }}>{s.last_sync_note}</p>}
-      </section>
-
-      <section className="panel" aria-labelledby="k-h">
-        <div>
-          <h2 id="k-h">API keys</h2>
-          <p className="lede">{code}&apos;s own keys, paid for by the station. They are used only for this station&apos;s board and can&apos;t be read back from this page; only the last 4 characters are shown.</p>
-        </div>
-        <form onSubmit={e => saveKeys(e)} style={{ display: "grid", gap: 14 }}>
-          {KEY_INFO.map(k => (
-            <div key={k.id} className="row">
-              <label htmlFor={`k-${k.id}`}>
-                <span>{k.name} {keys[k.id] ? <span className="pill approved">set {keys[k.id]}</span> : <span className="pill pending">not set</span>}</span>
-                <span className="hint">{k.use}</span>
-                <input id={`k-${k.id}`} type="password" autoComplete="off" spellCheck={false} placeholder={keys[k.id] ? "Paste a new key to replace" : "Paste key"}
-                  value={newKeys[k.id]} onChange={e => setNewKeys(v => ({ ...v, [k.id]: e.target.value }))} />
-              </label>
-              {keys[k.id] && <button type="button" className="btn no sm" disabled={busy === "keys"} onClick={e => saveKeys(e, k.id)}>Remove</button>}
-            </div>
-          ))}
-          <div><button className="btn" type="submit" disabled={busy === "keys"}>{busy === "keys" ? "Saving…" : "Save keys"}</button></div>
-        </form>
-        <Note m={msgKeys} />
       </section>
 
       <section className="panel" aria-labelledby="set-h">
@@ -201,14 +135,6 @@ export default function StationSettings({ code, isAdmin }: { code: string; isAdm
                 {INTERVALS.map(m => <option key={m} value={m}>{intervalLabel(m)}</option>)}
               </select>
             </label>
-            <label htmlFor="sb">Seat checks per day
-              <span className="hint">Keeps this station within its plan.</span>
-              <input id="sb" type="number" min={0} max={20000} inputMode="numeric" value={form.seat_daily_budget} onChange={e => set({ seat_daily_budget: Number(e.target.value) })} />
-            </label>
-            <label htmlFor="ic">irctc.dev credits left
-              <span className="hint">From the irctc.dev account; counts down as checks run.</span>
-              <input id="ic" type="number" min={0} inputMode="numeric" value={form.irctc_credits_left} onChange={e => set({ irctc_credits_left: Number(e.target.value) })} />
-            </label>
           </div>
           <label htmlFor="ac" style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <input id="ac" type="checkbox" style={{ width: "auto" }} checked={form.active} onChange={e => set({ active: e.target.checked })} />
@@ -222,7 +148,7 @@ export default function StationSettings({ code, isAdmin }: { code: string; isAdm
       <section className="panel" aria-labelledby="tr-h">
         <div>
           <h2 id="tr-h">Trains in the next 4 hours</h2>
-          <p className="lede">Added automatically. The public board shows only trains with current-booking seats.</p>
+          <p className="lede">Added automatically. The live board shows only trains with current-booking seats.</p>
         </div>
         {trains.length === 0 ? <div className="empty">{anyKey ? "No trains yet. They appear after the next board update." : "Trains appear once API keys are saved."}</div> : (
           <div className="tablewrap">
@@ -245,27 +171,6 @@ export default function StationSettings({ code, isAdmin }: { code: string; isAdm
         )}
       </section>
 
-      {isAdmin && (
-        <section className="panel" aria-labelledby="ad-h">
-          <div>
-            <h2 id="ad-h">Station admins</h2>
-            <p className="lede">People who can manage {code}&apos;s keys and settings. They register at the staff portal like everyone else; once you approve them, add them here.</p>
-          </div>
-          {admins.length > 0 && (
-            <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
-              {admins.map(a => (
-                <li key={a.user_id}>{a.profiles?.full_name ?? "–"} · {a.profiles?.email ?? ""}{" "}
-                  <button type="button" className="btn no sm" disabled={busy === "adm"} onClick={() => removeAdmin(a.user_id)}>Remove</button></li>
-              ))}
-            </ul>
-          )}
-          <form onSubmit={addAdmin} className="row">
-            <label htmlFor="ae">Email of an approved staff member<input id="ae" type="email" value={adminEmail} onChange={e => setAdminEmail(e.target.value)} required /></label>
-            <button className="btn" type="submit" disabled={busy === "adm"}>Add admin</button>
-          </form>
-          <Note m={msgAdm} />
-        </section>
-      )}
     </>
   );
 }

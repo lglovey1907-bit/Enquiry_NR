@@ -8,6 +8,8 @@ export type Profile = {
   hrms_id: string;
   role: "staff" | "admin";
   status: "pending" | "approved" | "rejected" | "disabled";
+  /** The station this person works at (NDLS, ANVT, DLI, NZM…). The admin sees every station. */
+  station: string;
   created_at: string;
   reviewed_at: string | null;
 };
