@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import type { BoardStation } from "@/lib/stations";
 
 type Step = "email" | "code" | "details";
 
@@ -17,6 +18,8 @@ function Register() {
   const [hrms, setHrms] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [station, setStation] = useState("");
+  const [stations, setStations] = useState<Pick<BoardStation, "code" | "name_en" | "name_hi">[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -28,6 +31,13 @@ function Register() {
       if (data.user?.email) { setEmail(data.user.email); setStep("details"); }
     });
   }, [params]);
+
+  // Stations staff can register for (readable once the email is verified).
+  useEffect(() => {
+    if (step !== "details" || stations.length) return;
+    createClient().from("board_stations").select("code,name_en,name_hi").order("sort").order("code")
+      .then(({ data }) => setStations((data ?? []) as typeof stations));
+  }, [step, stations.length]);
 
   async function sendCode(e?: React.FormEvent) {
     e?.preventDefault();
@@ -72,6 +82,7 @@ function Register() {
     if (password.length < 8) { setError("Password must be at least 8 characters."); return; }
     if (password !== confirm) { setError("The two passwords don't match."); return; }
     if (!/^[A-Za-z0-9]{4,20}$/.test(hrms.trim())) { setError("HRMS ID should be 4–20 letters or digits."); return; }
+    if (!stations.some(s => s.code === station)) { setError("Select the station you work at."); return; }
     setBusy(true);
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -81,7 +92,7 @@ function Register() {
     if (pwErr) { setBusy(false); setError(pwErr.message); return; }
 
     const { error: insErr } = await supabase.from("profiles").insert({
-      id: user.id, email: user.email, full_name: name.trim(), hrms_id: hrms.trim().toUpperCase(),
+      id: user.id, email: user.email, full_name: name.trim(), hrms_id: hrms.trim().toUpperCase(), station,
     });
     setBusy(false);
     if (insErr) {
@@ -146,6 +157,12 @@ function Register() {
             </label>
             <label htmlFor="hrms">HRMS ID
               <input id="hrms" required value={hrms} onChange={e => setHrms(e.target.value)} />
+            </label>
+            <label htmlFor="station">Station <span className="hint">The station you work at. You'll see only this station's board and trains.</span>
+              <select id="station" required value={station} onChange={e => setStation(e.target.value)} disabled={!stations.length}>
+                <option value="" disabled>{stations.length ? "Select your station" : "Loading stations…"}</option>
+                {stations.map(s => <option key={s.code} value={s.code}>{s.code} · {s.name_en}{s.name_hi ? ` · ${s.name_hi}` : ""}</option>)}
+              </select>
             </label>
             <label htmlFor="pw">Password <span className="hint">At least 8 characters</span>
               <input id="pw" type="password" autoComplete="new-password" required value={password} onChange={e => setPassword(e.target.value)} />

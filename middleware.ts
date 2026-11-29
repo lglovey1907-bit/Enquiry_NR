@@ -24,11 +24,24 @@ export async function middleware(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
-  const isPublic = path === "/" || path === "/login" || path === "/register";
 
+  // One address for every station: old links like /ANVT open the live board at /?st=ANVT.
+  const APP_PAGES = new Set(["admin", "auth", "dashboard", "login", "pending", "register", "staff", "stations"]);
+  const seg = path.slice(1);
+  if (/^[A-Za-z]{2,5}$/.test(seg) && !APP_PAGES.has(seg.toLowerCase())) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/";
+    url.searchParams.set("st", seg.toUpperCase());
+    return NextResponse.redirect(url);
+  }
+
+  // Everything, the live board included, needs a signed-in staff account.
+  const isPublic = path === "/login" || path === "/register" || path.startsWith("/auth/");
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
+    url.search = "";
+    if (path !== "/") url.searchParams.set("next", path);
     return NextResponse.redirect(url);
   }
   return response;

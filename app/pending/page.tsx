@@ -30,6 +30,7 @@ export default async function PendingPage() {
             <tbody>
               <tr><th scope="row">Name</th><td>{profile.full_name}</td></tr>
               <tr><th scope="row">HRMS ID</th><td>{profile.hrms_id}</td></tr>
+              <tr><th scope="row">Station</th><td>{profile.station}</td></tr>
               <tr><th scope="row">Email</th><td>{profile.email}</td></tr>
             </tbody>
           </table>

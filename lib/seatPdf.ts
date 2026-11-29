@@ -1,4 +1,5 @@
 import { availableOnly, sortClasses, type Stop } from "@/lib/seats";
+import { isNdls, type BoardStation } from "@/lib/stations";
 
 export type PdfTrain = {
   train_no: string; train_name: string | null; dep_at: string | null; expected_dep_at: string | null;
@@ -22,10 +23,11 @@ const depText = (t: PdfTrain) =>
   (t.delay_min ?? 0) >= 5 ? `${hhmm(t.dep_at)} (exp ${hhmm(t.expected_dep_at)}, late ${t.delay_min} min)` : hhmm(t.dep_at);
 
 /** The same trains the public board shows: checked, chart prepared, not yet departed, with seats outside Delhi. */
-export function printableTrains(trains: PdfTrain[], now = Date.now()) {
+export function printableTrains(trains: PdfTrain[], now = Date.now(), station?: BoardStation) {
+  const local = station && !isNdls(station.code) ? new Set([...station.local_codes, station.code]) : undefined;
   return trains
     .filter(t => ["active", "error"].includes(t.status) && t.checked_at && t.chart_ready !== false && depOf(t) > now)
-    .map(t => ({ ...t, stops: availableOnly(t.stops ?? []) }))
+    .map(t => ({ ...t, stops: availableOnly(t.stops ?? [], local) }))
     .filter(t => t.stops.length > 0)
     .sort((a, b) => depOf(a) - depOf(b));
 }
@@ -40,9 +42,12 @@ type Block = { heading: string; cols: string[]; body: (string | Cell)[][]; fixed
 /** Builds the seat list PDF on a single A4 page. Text starts large and bold, and shrinks
  *  (switching to two columns when that keeps it bigger) until every train fits on one page.
  *  `action` downloads it or opens it ready to print in `printWin`. */
-export async function makeSeatPdf(trains: PdfTrain[], layout: PdfLayout, action: "download" | "print", printWin?: Window | null) {
+export async function makeSeatPdf(trains: PdfTrain[], layout: PdfLayout, action: "download" | "print", printWin?: Window | null,
+                                  station?: BoardStation) {
+  const code = station?.code ?? "NDLS";
+  const place = (station?.name_en ?? "New Delhi").toUpperCase();
   const [{ jsPDF }, { autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-  const list = printableTrains(trains);
+  const list = printableTrains(trains, Date.now(), station);
   const when = stamp(new Date());
   const sub = layout === "train" ? "Train-wise" : "Destination-wise";
 
@@ -132,10 +137,10 @@ export async function makeSeatPdf(trains: PdfTrain[], layout: PdfLayout, action:
     doc.setTextColor(255); doc.setFont("helvetica", "bold");
     doc.setFontSize(27); doc.text("CURRENT RESERVATION AVAILABLE", W / 2, 14, { align: "center" });
     doc.setFontSize(12);
-    doc.text(`NORTHERN RAILWAY  |  NEW DELHI (NDLS)  |  ${sub}`, M, 25);
+    doc.text(`NORTHERN RAILWAY  |  ${place} (${code})  |  ${sub}`, M, 25);
     doc.text(`Printed ${when.text}`, W - M, 25, { align: "right" });
     doc.setTextColor(60); doc.setFontSize(9);
-    doc.text("From NDLS. Trains departing in the next 4 hours with chart prepared. Only destinations and classes with seats are listed.", W / 2, 35, { align: "center", maxWidth: W - 2 * M });
+    doc.text(`From ${code}. Trains departing in the next 4 hours with chart prepared. Only destinations and classes with seats are listed.`, W / 2, 35, { align: "center", maxWidth: W - 2 * M });
 
     }
     if (blocks.length === 0) {
@@ -172,7 +177,7 @@ export async function makeSeatPdf(trains: PdfTrain[], layout: PdfLayout, action:
   // Too many trains for readable text on one page: keep the text readable and continue on further pages.
   if (!doc) doc = render(0.45, 2, pack(0.45, 2, 50) ?? []);
 
-  const name = `NDLS-seats-${layout === "train" ? "trainwise" : "destinationwise"}-${when.file}.pdf`;
+  const name = `${code}-seats-${layout === "train" ? "trainwise" : "destinationwise"}-${when.file}.pdf`;
   if (action === "download") { doc.save(name); return list.length; }
   doc.setProperties({ title: name });
   doc.autoPrint();
