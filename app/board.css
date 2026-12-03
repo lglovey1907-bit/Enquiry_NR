@@ -217,3 +217,27 @@ html:has(.b-root) { font-size: clamp(16px, calc(0.62vw + 0.95vh), 46px); }
   background: var(--maroon); color: var(--enamel); cursor: pointer; }
 .b-pickgo:hover, .b-pickgo:focus-visible { background: var(--maroon-deep); outline: 2px solid var(--enamel); outline-offset: 2px; }
 .b-pickhint { margin: 0; color: var(--dim); font-size: .85rem; line-height: 1.5; }
+
+/* Portrait screens.
+   .tall = one-column portrait layout (6 trains a page): either the display is already set to portrait,
+   or the board is turned with the "Portrait" button (.rot) for a monitor mounted on its side. */
+.b-root.tall .b-list { grid-template-columns: minmax(0, 1fr); }
+.b-root.tall .b-row { grid-template-columns: 14rem minmax(0, 1fr); }
+.b-root.tall .b-band-in { align-items: flex-start; }
+html:has(.b-root.tall) { font-size: clamp(14px, calc(0.95vw + 0.62vh), 46px); }
+
+/* Turned board: laid out at the screen's height × width, then rotated 90° to fill the screen.
+   --z (set by the board) shrinks it so a full page of trains fits. */
+.b-root.rot { position: fixed; top: 0; left: 0; min-height: 0; overflow: hidden; transform-origin: 0 0;
+  width: calc(100vh / var(--z, 1)); height: calc(100vw / var(--z, 1)); }
+.b-root.rot > * { flex-shrink: 0; } /* fixed-height board: header and ticker keep their size */
+.b-root.rot-right { transform: translateX(100vw) rotate(90deg) scale(var(--z, 1)); }
+.b-root.rot-left { transform: translateY(100vh) rotate(-90deg) scale(var(--z, 1)); }
+html:has(.b-root.rot) { font-size: clamp(14px, calc(0.95vh + 0.62vw), 46px); }
+html:has(.b-root.rot), body:has(.b-root.rot) { overflow: hidden; }
+.b-root.rot .b-rake { animation-name: b-run-rot; }
+@keyframes b-run-rot { from { transform: translateX(-320px); } to { transform: translateX(calc(100vh + 20px)); } }
+/* Header sizes follow the board's own width when turned (the screen's height). */
+.b-root.rot .b-h1 { font-size: clamp(1.6rem, 3.6vh, 2.6rem); }
+.b-root.rot .b-hi { font-size: clamp(1.05rem, 2.2vh, 1.5rem); }
+.b-root.rot .b-clock { font-size: clamp(2rem, 4vh, 2.8rem); }
