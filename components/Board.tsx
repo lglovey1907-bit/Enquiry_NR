@@ -27,6 +27,11 @@ const hhmm = (d: Date) => new Intl.DateTimeFormat("en-IN", { hour: "2-digit", mi
 const leftText = (ms: number) => { const m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60); return h ? `${h}h ${m % 60}m` : `${m}m`; };
 const WINDOW_MS = 4 * 3600_000;   // board shows trains departing within the next 4 hours
 const WIDE_QUERY = "(min-width: 1200px)"; // two trains side by side, 6 per page; narrower screens: one column, 4 per page
+const TALL_QUERY = "(orientation: portrait) and (min-width: 900px)"; // a portrait display set up as portrait in Windows/TV
+const TALL_PAGE = 6;              // portrait layout: one column, 6 trains per page (same as landscape; keeps text large)
+type Rotate = "off" | "right" | "left";
+const ROTATES: Rotate[] = ["off", "right", "left"];
+const ROTATE_LABEL: Record<Rotate, string> = { off: "▭ Landscape", right: "▯ Portrait ↻", left: "▯ Portrait ↺" };
 const PAGE_MS = 20_000;           // each frame stays 20 seconds, then the next one; loops
 const ONBOARD_MS = 15 * 60_000;   // red "book with the TTE" strip from this close to departure
 const LATE_MIN = 5;
@@ -243,15 +248,37 @@ export default function Board({ station, onChangeStation }: { station?: BoardSta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live, reduce]);
 
-  // Frames of 6 trains; each stays 30 s, then the next, looping.
-  const [wide, setWide] = useState(true);
+  // Portrait screens. "Rotate" turns the whole board 90° for a monitor mounted on its side while the
+  // PC/TV still sends a landscape picture. ?rotate=right|left|off in the address wins, else the screen's last choice.
+  const [rotate, setRotate] = useState<Rotate>("off");
   useEffect(() => {
-    const mq = window.matchMedia(WIDE_QUERY);
-    const on = () => setWide(mq.matches);
-    on(); mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    const q = new URLSearchParams(window.location.search).get("rotate");
+    let saved: string | null = null;
+    try { saved = localStorage.getItem("board-rotate"); } catch { /* storage unavailable */ }
+    const r = (ROTATES as string[]).includes(q ?? "") ? q : saved;
+    if (r && (ROTATES as string[]).includes(r)) setRotate(r as Rotate);
   }, []);
-  const PAGE_SIZE = wide ? 6 : 4;
+  const cycleRotate = useCallback(() => {
+    setRotate(r => {
+      const n = ROTATES[(ROTATES.indexOf(r) + 1) % ROTATES.length];
+      try { localStorage.setItem("board-rotate", n); } catch { /* storage unavailable */ }
+      return n;
+    });
+  }, []);
+  const rot = rotate !== "off";
+  // A display already set to portrait (tall browser window) gets the same one-column layout without rotating.
+  const [portraitView, setPortraitView] = useState(false);
+  // Frames of 6 trains; each stays 30 s, then the next, looping.
+  const [wideView, setWideView] = useState(true);
+  useEffect(() => {
+    const mw = window.matchMedia(WIDE_QUERY), mt = window.matchMedia(TALL_QUERY);
+    const on = () => { setWideView(mw.matches); setPortraitView(mt.matches); };
+    on(); mw.addEventListener("change", on); mt.addEventListener("change", on);
+    return () => { mw.removeEventListener("change", on); mt.removeEventListener("change", on); };
+  }, []);
+  const tall = rot || portraitView;
+  const wide = !tall && wideView;
+  const PAGE_SIZE = tall ? TALL_PAGE : wide ? 6 : 4;
   const pageCount = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
   const [page, setPage] = useState(0);
   useEffect(() => { if (page >= pageCount) setPage(0); }, [page, pageCount]);
@@ -271,11 +298,18 @@ export default function Board({ station, onChangeStation }: { station?: BoardSta
     const el = rootRef.current;
     if (!el) return;
     const apply = (z: number) => {
+      if (rot) { // turned board: shrink with a transform scale (zoom does not mix reliably with rotation)
+        el.style.removeProperty("zoom"); el.style.removeProperty("min-height");
+        if (z < 0.995) el.style.setProperty("--z", String(z)); else el.style.removeProperty("--z");
+        return;
+      }
+      el.style.removeProperty("--z");
       if (z < 0.995) { el.style.setProperty("zoom", String(z)); el.style.setProperty("min-height", `${window.innerHeight / z}px`); }
       else { el.style.removeProperty("zoom"); el.style.removeProperty("min-height"); }
     };
     const fit = () => {
-      const w = window.innerWidth, h = window.innerHeight;
+      // On a turned board the screen's height is the board's width and vice versa.
+      const w = rot ? window.innerHeight : window.innerWidth, h = rot ? window.innerWidth : window.innerHeight;
       if (w < 900) { zoomRef.current = null; apply(1); return; }
       const kept = zoomRef.current;
       if (!full && kept && kept.w === w && kept.h === h) { apply(kept.z); return; }
@@ -287,7 +321,7 @@ export default function Board({ station, onChangeStation }: { station?: BoardSta
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, [frame, full, loaded, now]);
+  }, [frame, full, loaded, now, rot, tall]);
 
   // Browser full screen for counter displays (button, or double-click anywhere on the board).
   const [isFull, setIsFull] = useState(false);
@@ -324,7 +358,7 @@ export default function Board({ station, onChangeStation }: { station?: BoardSta
   const notices = NOTICES.map((n, i) => <span key={i}>◆ {n}</span>);
 
   return (
-    <div className={`b-root${theme === "light" ? " light" : ""}`} ref={rootRef} onDoubleClick={toggleFull}>
+    <div className={`b-root${theme === "light" ? " light" : ""}${tall ? " tall" : ""}${rot ? ` rot rot-${rotate}` : ""}`} ref={rootRef} onDoubleClick={toggleFull}>
       <section className="b-band b-gut">
         <div className="b-band-in">
           <div>
@@ -339,6 +373,10 @@ export default function Board({ station, onChangeStation }: { station?: BoardSta
             <span className="b-tools">
               <button type="button" className="b-fs" onClick={toggleTheme} onDoubleClick={e => e.stopPropagation()} aria-pressed={theme === "light"}>
                 {theme === "dark" ? "☀ White board" : "☾ Dark board"}
+              </button>
+              <button type="button" className="b-fs" onClick={cycleRotate} onDoubleClick={e => e.stopPropagation()}
+                title="Screen orientation: Landscape → Portrait (turned right) → Portrait (turned left)" aria-label={`Screen orientation: ${ROTATE_LABEL[rotate]}. Press to change.`}>
+                {ROTATE_LABEL[rotate]}
               </button>
               {!isFull && <button type="button" className="b-fs" onClick={toggleFull}>⛶ Full screen</button>}
               {onChangeStation && (
