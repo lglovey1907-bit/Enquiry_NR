@@ -18,6 +18,10 @@ export default function AdminPanel({ selfId }: { selfId: string }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
+  const [resetFor, setResetFor] = useState<Profile | null>(null);
+  const [rpw, setRpw] = useState("");
+  const [rpw2, setRpw2] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
 
   const load = useCallback(async () => {
     const sb = createClient();
@@ -49,6 +53,28 @@ export default function AdminPanel({ selfId }: { selfId: string }) {
       load(); return;
     }
     patch(p, { station }, `${p.full_name} now belongs to ${station}.`);
+  }
+
+  function openReset(p: Profile) {
+    setResetFor(p); setRpw(""); setRpw2(""); setError(""); setOk("");
+  }
+  async function doReset(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetFor) return;
+    setError(""); setOk("");
+    if (rpw.length < 8) { setError("Password must be at least 8 characters."); return; }
+    if (rpw !== rpw2) { setError("The two passwords don't match."); return; }
+    setResetBusy(true);
+    const res = await fetch("/api/admin/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: resetFor.id, password: rpw }),
+    });
+    const j = await res.json().catch(() => ({} as { error?: string }));
+    setResetBusy(false);
+    if (!res.ok) { setError(j.error ?? "Couldn't reset the password."); return; }
+    setOk(`Password reset for ${resetFor.full_name}. Share the new password with them; they can change it from their account.`);
+    setResetFor(null); setRpw(""); setRpw2("");
   }
 
   // Someone registered for a station that's since been taken out of service still shows it.
@@ -84,6 +110,22 @@ export default function AdminPanel({ selfId }: { selfId: string }) {
       </div>
       {error && <div className="msg err" role="alert">{error}</div>}
       {ok && <div className="msg ok" role="status">{ok}</div>}
+      {resetFor && (
+        <form className="panel" style={{ maxWidth: 440, border: "1px solid var(--rule)" }} onSubmit={doReset}>
+          <b>Reset password · {resetFor.full_name}</b>
+          <p className="lede">Set a new password for {resetFor.email}. Tell them the new password — they can change it later from their own account.</p>
+          <label htmlFor="rpw">New password <span className="hint">At least 8 characters</span>
+            <input id="rpw" type="password" autoComplete="new-password" required value={rpw} onChange={e => setRpw(e.target.value)} />
+          </label>
+          <label htmlFor="rpw2">Confirm new password
+            <input id="rpw2" type="password" autoComplete="new-password" required value={rpw2} onChange={e => setRpw2(e.target.value)} />
+          </label>
+          <div className="actions">
+            <button className="btn sm" type="submit" disabled={resetBusy}>{resetBusy ? "Saving…" : "Set password"}</button>
+            <button className="btn ghost sm" type="button" disabled={resetBusy} onClick={() => setResetFor(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
       {!loaded ? <div className="empty">Loading staff…</div> : shown.length === 0 ? (
         <div className="empty">
           {tab === "pending" ? "No registrations waiting. New sign-ups appear here." : tab === "approved" ? "No approved staff here yet." : "Nobody rejected or disabled."}
@@ -121,6 +163,9 @@ export default function AdminPanel({ selfId }: { selfId: string }) {
                         )}
                         {p.status === "pending" && (
                           <button className="btn no sm" type="button" disabled={busyId === p.id} onClick={() => setStatus(p, "rejected")}>Reject</button>
+                        )}
+                        {p.status === "approved" && (
+                          <button className="btn ghost sm" type="button" disabled={busyId === p.id} onClick={() => openReset(p)}>Reset password</button>
                         )}
                         {p.status === "approved" && (
                           <button className="btn no sm" type="button" disabled={busyId === p.id} onClick={() => setStatus(p, "disabled")}>Disable</button>

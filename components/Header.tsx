@@ -25,6 +25,7 @@ export default function Header({ profile, active, station }: {
           )}
           {isAdmin && <Link href="/admin" className={active === "admin" ? "active" : ""}>Staff approvals</Link>}
           {isAdmin && <Link href="/stations" className={active === "stations" ? "active" : ""}>Stations &amp; API keys</Link>}
+          {approved && <Link href="/account">Change password</Link>}
           <form action="/auth/signout" method="post" style={{ display: "contents" }}>
             <button type="submit">Sign out</button>
           </form>

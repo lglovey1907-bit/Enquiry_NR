@@ -26,7 +26,7 @@ export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
 
   // One address for every station: old links like /ANVT open the live board at /?st=ANVT.
-  const APP_PAGES = new Set(["admin", "auth", "dashboard", "login", "pending", "register", "staff", "stations"]);
+  const APP_PAGES = new Set(["admin", "auth", "dashboard", "login", "pending", "register", "reset", "staff", "stations"]);
   const seg = path.slice(1);
   if (/^[A-Za-z]{2,5}$/.test(seg) && !APP_PAGES.has(seg.toLowerCase())) {
     const url = request.nextUrl.clone();
@@ -36,7 +36,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // Everything, the live board included, needs a signed-in staff account.
-  const isPublic = path === "/login" || path === "/register" || path.startsWith("/auth/");
+  const isPublic = path === "/login" || path === "/register" || path === "/reset" || path.startsWith("/auth/");
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";

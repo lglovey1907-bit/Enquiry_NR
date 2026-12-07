@@ -48,6 +48,7 @@ export default function LoginPage() {
           {error && <div className="msg err" role="alert">{error}</div>}
           <button className="btn" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
         </form>
+        <p className="lede"><Link href="/reset">Forgot your password?</Link></p>
         <p className="lede">New staff member? <Link href="/register">Register with your email</Link></p>
       </div>
     </main>
